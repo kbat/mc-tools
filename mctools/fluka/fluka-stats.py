@@ -16,6 +16,7 @@ STAT_PREFIXES = {
     "maximum": "Maximum CPU time used to follow a primary particle:",
     "total": "Total CPU time used to follow all primary particles:",
     "nps": "Total number of primaries run",
+    "weight": "Total number of primaries run",
 }
 
 def Print(vals, ttype, nps):
@@ -54,6 +55,13 @@ def parse_value(line, ttype):
     w = line.split()
     if ttype == "nps":
         val = w[5]
+        try:
+            return int(val)
+        except ValueError:
+            print(f"Can't convert \"{val}\" to integer")
+            raise
+    elif ttype == "weight":
+        val = line.rsplit("for a weight of:", 1)[-1].split()[-1]
     else:
         val = w[-3]
     try:
@@ -62,7 +70,7 @@ def parse_value(line, ttype):
         print(f"Can't convert \"{val}\" to float")
         raise
 
-def get_stats(fname, ttypes=("average", "maximum", "nps")):
+def get_stats(fname, ttypes=("average", "maximum", "nps", "weight")):
     unknown = set(ttypes) - set(STAT_PREFIXES)
     if unknown:
         raise NameError(f"Unknown ttype argument: {unknown.pop()}")
@@ -76,6 +84,13 @@ def get_stats(fname, ttypes=("average", "maximum", "nps")):
             if l.startswith(STAT_PREFIXES[ttype]):
                 values[ttype] = parse_value(l, ttype)
                 pending.remove(ttype)
+                # The nps and weight values are printed on the same FLUKA line.
+                if ttype == "nps" and "weight" in pending:
+                    values["weight"] = parse_value(l, "weight")
+                    pending.remove("weight")
+                elif ttype == "weight" and "nps" in pending:
+                    values["nps"] = parse_value(l, "nps")
+                    pending.remove("nps")
                 break
         if not pending:
             break
@@ -128,9 +143,14 @@ def main():
     avals1 = [] #  not normalised by nps (for PDF)
     mvals1 = [] #  not normalised by nps (for PDF)
     nps = 0
+    weight = 0.0
     for i in tqdm(range(nout)):
         fname = args.out[i]
         stats = get_stats(fname)
+        if stats["nps"] is not None:
+            nps += stats["nps"]
+        if stats["weight"] is not None:
+            weight += stats["weight"]
         aval = stats["average"]
         if aval is not None:
             mval = stats["maximum"]
@@ -140,11 +160,11 @@ def main():
                 mvals.append(mval*n)
                 avals1.append(aval)
                 mvals1.append(mval)
-                nps += n
 
     val, err = Print(avals, "Average", nps)
     Print(mvals, "Maximum", nps)
     print(f"nps:     {nps:g}")
+    print(f"weight:  {weight:g}")
 
     val *= nps
     err *= nps
